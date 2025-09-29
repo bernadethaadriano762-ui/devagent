@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevAgent - AI-Powered Development Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <style>
+        .monaco-editor-container {
+            height: 400px;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+        }
+        .file-tree {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .preview-frame {
+            width: 100%;
+            height: 500px;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="min-h-screen">
+        <!-- Header -->
+        <header class="bg-white shadow-sm border-b">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between items-center py-4">
+                    <div class="flex items-center">
+                        <h1 class="text-2xl font-bold text-gray-900">🚀 DevAgent</h1>
+                        <span class="ml-3 text-sm text-gray-500">AI-Powered Development Platform</span>
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <span id="status" class="text-sm text-green-600">● Connected</span>
+                        <button id="newProject" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
+                            New Project
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <!-- Tabs -->
+            <div class="border-b border-gray-200 mb-6">
+                <nav class="-mb-px flex space-x-8">
+                    <button id="promptTab" class="tab-button active border-b-2 border-blue-500 py-2 px-1 text-sm font-medium text-blue-600">
+                        💡 Prompt
+                    </button>
+                    <button id="codeTab" class="tab-button border-b-2 border-transparent py-2 px-1 text-sm font-medium text-gray-500 hover:text-gray-700">
+                        📝 Code Editor
+                    </button>
+                    <button id="previewTab" class="tab-button border-b-2 border-transparent py-2 px-1 text-sm font-medium text-gray-500 hover:text-gray-700">
+                        👁️ Preview
+                    </button>
+                </nav>
+            </div>
+
+            <!-- Tab Content -->
+            <div id="promptPanel" class="tab-panel">
+                <div class="bg-white rounded-lg shadow-sm p-6">
+                    <h2 class="text-lg font-semibold text-gray-900 mb-4">Describe Your Application</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label for="prompt" class="block text-sm font-medium text-gray-700 mb-2">
+                                What would you like to build?
+                            </label>
+                            <textarea 
+                                id="prompt" 
+                                rows="4" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="e.g., Create a todo app with add, edit, and delete functionality. Include a clean UI with categories and due dates."
+                            ></textarea>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Technologies</label>
+                                <select id="technologies" multiple class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="React" selected>React</option>
+                                    <option value="TypeScript" selected>TypeScript</option>
+                                    <option value="FastAPI" selected>FastAPI</option>
+                                    <option value="Tailwind">Tailwind CSS</option>
+                                    <option value="SQLite">SQLite</option>
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Complexity</label>
+                                <select id="complexity" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="simple">Simple</option>
+                                    <option value="moderate" selected>Moderate</option>
+                                    <option value="complex">Complex</option>
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Project ID</label>
+                                <input 
+                                    type="number" 
+                                    id="projectId" 
+                                    value="1" 
+                                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                >
+                            </div>
+                        </div>
+                        
+                        <div class="flex justify-between items-center">
+                            <div class="flex items-center space-x-4">
+                                <label class="flex items-center">
+                                    <input type="checkbox" id="enableTesting" checked class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                    <span class="ml-2 text-sm text-gray-700">Enable browser testing</span>
+                                </label>
+                            </div>
+                            
+                            <button 
+                                id="generateBtn" 
+                                class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white px-6 py-2 rounded-lg font-medium flex items-center"
+                            >
+                                <span id="generateText">🚀 Generate Application</span>
+                                <div id="generateSpinner" class="hidden ml-2 w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Generation Status -->
+                    <div id="generationStatus" class="hidden mt-6 p-4 rounded-lg">
+                        <div class="flex items-center">
+                            <div class="flex-shrink-0">
+                                <div id="statusIcon" class="w-5 h-5"></div>
+                            </div>
+                            <div class="ml-3">
+                                <p id="statusMessage" class="text-sm font-medium"></p>
+                                <p id="statusDetails" class="text-sm text-gray-600 mt-1"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="codePanel" class="tab-panel hidden">
+                <div class="bg-white rounded-lg shadow-sm p-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-lg font-semibold text-gray-900">Code Editor</h2>
+                        <div class="flex space-x-2">
+                            <button id="refreshFiles" class="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded text-sm">
+                                🔄 Refresh
+                            </button>
+                            <button id="downloadProject" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm">
+                                📥 Download
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+                        <!-- File Tree -->
+                        <div class="lg:col-span-1">
+                            <h3 class="text-sm font-medium text-gray-700 mb-2">Project Files</h3>
+                            <div id="fileTree" class="file-tree bg-gray-50 rounded-lg p-3">
+                                <div class="text-sm text-gray-500">No files loaded</div>
+                            </div>
+                        </div>
+                        
+                        <!-- Code Editor -->
+                        <div class="lg:col-span-3">
+                            <div class="flex justify-between items-center mb-2">
+                                <h3 id="currentFile" class="text-sm font-medium text-gray-700">Select a file to edit</h3>
+                                <button id="saveFile" class="hidden bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm">
+                                    💾 Save
+                                </button>
+                            </div>
+                            <div class="monaco-editor-container">
+                                <textarea 
+                                    id="codeEditor" 
+                                    class="w-full h-full p-4 font-mono text-sm border-0 resize-none focus:outline-none"
+                                    placeholder="Select a file from the project tree to start editing..."
+                                ></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="previewPanel" class="tab-panel hidden">
+                <div class="bg-white rounded-lg shadow-sm p-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-lg font-semibold text-gray-900">Application Preview</h2>
+                        <div class="flex space-x-2">
+                            <select id="deviceType" class="px-3 py-1 border border-gray-300 rounded text-sm">
+                                <option value="desktop">🖥️ Desktop</option>
+                                <option value="tablet">📱 Tablet</option>
+                                <option value="mobile">📱 Mobile</option>
+                            </select>
+                            <button id="buildProject" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm">
+                                🔨 Build
+                            </button>
+                            <button id="runProject" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm">
+                                ▶️ Run
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div id="previewContainer" class="border rounded-lg overflow-hidden">
+                        <div class="bg-gray-100 px-4 py-2 border-b flex items-center space-x-2">
+                            <div class="flex space-x-1">
+                                <div class="w-3 h-3 bg-red-400 rounded-full"></div>
+                                <div class="w-3 h-3 bg-yellow-400 rounded-full"></div>
+                                <div class="w-3 h-3 bg-green-400 rounded-full"></div>
+                            </div>
+                            <div class="flex-1 text-center">
+                                <span id="previewUrl" class="text-sm text-gray-600">http://localhost:3000</span>
+                            </div>
+                        </div>
+                        <div id="previewContent" class="preview-frame bg-white flex items-center justify-center">
+                            <div class="text-center text-gray-500">
+                                <div class="text-4xl mb-2">🚀</div>
+                                <p>Generate an application to see the preview</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let currentProject = 1;
+        let currentFile = null;
+        let projectFiles = [];
+
+        // Tab management
+        function initTabs() {
+            const tabs = document.querySelectorAll('.tab-button');
+            const panels = document.querySelectorAll('.tab-panel');
+
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    // Remove active class from all tabs and panels
+                    tabs.forEach(t => {
+                        t.classList.remove('active', 'border-blue-500', 'text-blue-600');
+                        t.classList.add('border-transparent', 'text-gray-500');
+                    });
+                    panels.forEach(p => p.classList.add('hidden'));
+
+                    // Add active class to clicked tab
+                    tab.classList.add('active', 'border-blue-500', 'text-blue-600');
+                    tab.classList.remove('border-transparent', 'text-gray-500');
+
+                    // Show corresponding panel
+                    const panelId = tab.id.replace('Tab', 'Panel');
+                    document.getElementById(panelId).classList.remove('hidden');
+                });
+            });
+        }
+
+        // API functions
+        async function generateApplication() {
+            const prompt = document.getElementById('prompt').value;
+            const projectId = parseInt(document.getElementById('projectId').value);
+            const technologies = Array.from(document.getElementById('technologies').selectedOptions).map(o => o.value);
+            const complexity = document.getElementById('complexity').value;
+            const enableTesting = document.getElementById('enableTesting').checked;
+
+            if (!prompt.trim()) {
+                showStatus('error', 'Please enter a prompt', 'Describe what you want to build');
+                return;
+            }
+
+            // Update UI
+            const generateBtn = document.getElementById('generateBtn');
+            const generateText = document.getElementById('generateText');
+            const generateSpinner = document.getElementById('generateSpinner');
+            
+            generateBtn.disabled = true;
+            generateText.textContent = 'Generating...';
+            generateSpinner.classList.remove('hidden');
+            
+            showStatus('loading', 'Generating application...', 'This may take a few moments');
+
+            try {
+                const response = await axios.post('http://localhost:8000/generate', {
+                    prompt,
+                    project_id: projectId,
+                    technologies,
+                    complexity,
+                    enable_browser_testing: enableTesting
+                });
+
+                if (response.data.success) {
+                    showStatus('success', 'Application generated successfully!', response.data.message);
+                    currentProject = projectId;
+                    
+                    // Switch to code tab and load files
+                    document.getElementById('codeTab').click();
+                    await loadProjectFiles();
+                } else {
+                    showStatus('error', 'Generation failed', response.data.error || response.data.message);
+                }
+            } catch (error) {
+                console.error('Generation error:', error);
+                showStatus('error', 'Generation failed', error.response?.data?.error || error.message);
+            } finally {
+                generateBtn.disabled = false;
+                generateText.textContent = '🚀 Generate Application';
+                generateSpinner.classList.add('hidden');
+            }
+        }
+
+        async function loadProjectFiles() {
+            try {
+                const response = await axios.get(`http://localhost:8003/projects/${currentProject}/files/structure`);
+                projectFiles = response.data.files || [];
+                renderFileTree();
+            } catch (error) {
+                console.error('Failed to load files:', error);
+                showStatus('error', 'Failed to load project files', error.message);
+            }
+        }
+
+        async function loadFile(filePath) {
+            try {
+                const response = await axios.get(`http://localhost:8003/projects/${currentProject}/files/${encodeURIComponent(filePath)}`);
+                const editor = document.getElementById('codeEditor');
+                const currentFileLabel = document.getElementById('currentFile');
+                const saveBtn = document.getElementById('saveFile');
+                
+                editor.value = response.data.content;
+                currentFileLabel.textContent = filePath;
+                currentFile = filePath;
+                saveBtn.classList.remove('hidden');
+            } catch (error) {
+                console.error('Failed to load file:', error);
+                showStatus('error', 'Failed to load file', error.message);
+            }
+        }
+
+        async function saveFile() {
+            if (!currentFile) return;
+
+            try {
+                const content = document.getElementById('codeEditor').value;
+                const pathParts = currentFile.split('/');
+                const filename = pathParts.pop();
+                const path = pathParts.join('/');
+
+                await axios.put(`http://localhost:8003/projects/${currentProject}/files/${encodeURIComponent(currentFile)}`, {
+                    filename,
+                    path,
+                    content,
+                    file_type: 'txt'
+                });
+
+                showStatus('success', 'File saved', `${currentFile} has been updated`);
+            } catch (error) {
+                console.error('Failed to save file:', error);
+                showStatus('error', 'Failed to save file', error.message);
+            }
+        }
+
+        async function buildProject() {
+            showStatus('loading', 'Building project...', 'Preparing application for deployment');
+            
+            try {
+                const response = await axios.post(`http://localhost:8003/projects/${currentProject}/build`);
+                if (response.data.success) {
+                    showStatus('success', 'Build completed', 'Project is ready to run');
+                } else {
+                    showStatus('error', 'Build failed', 'Check the project configuration');
+                }
+            } catch (error) {
+                console.error('Build failed:', error);
+                showStatus('error', 'Build failed', error.message);
+            }
+        }
+
+        async function runProject() {
+            showStatus('loading', 'Starting application...', 'This may take a moment');
+            
+            try {
+                const response = await axios.post(`http://localhost:8003/projects/${currentProject}/run`);
+                if (response.data.success) {
+                    const previewUrl = response.data.url || `http://localhost:${3000 + currentProject}`;
+                    document.getElementById('previewUrl').textContent = previewUrl;
+                    
+                    // Update preview iframe
+                    const previewContent = document.getElementById('previewContent');
+                    previewContent.innerHTML = `<iframe src="${previewUrl}" class="w-full h-full"></iframe>`;
+                    
+                    showStatus('success', 'Application started', `Running at ${previewUrl}`);
+                } else {
+                    showStatus('error', 'Failed to start application', response.data.error || 'Unknown error');
+                }
+            } catch (error) {
+                console.error('Run failed:', error);
+                showStatus('error', 'Failed to start application', error.message);
+            }
+        }
+
+        function renderFileTree() {
+            const fileTree = document.getElementById('fileTree');
+            
+            if (projectFiles.length === 0) {
+                fileTree.innerHTML = '<div class="text-sm text-gray-500">No files found</div>';
+                return;
+            }
+
+            const fileList = projectFiles.map(file => `
+                <div class="file-item cursor-pointer hover:bg-gray-100 p-2 rounded text-sm" onclick="loadFile('${file.path}')">
+                    <span class="text-gray-600">${file.type === 'file' ? '📄' : '📁'}</span>
+                    <span class="ml-2">${file.name}</span>
+                </div>
+            `).join('');
+
+            fileTree.innerHTML = fileList;
+        }
+
+        function showStatus(type, message, details) {
+            const statusDiv = document.getElementById('generationStatus');
+            const statusIcon = document.getElementById('statusIcon');
+            const statusMessage = document.getElementById('statusMessage');
+            const statusDetails = document.getElementById('statusDetails');
+
+            statusDiv.classList.remove('hidden', 'bg-red-50', 'bg-green-50', 'bg-blue-50', 'bg-yellow-50');
+            statusMessage.classList.remove('text-red-800', 'text-green-800', 'text-blue-800', 'text-yellow-800');
+
+            switch (type) {
+                case 'success':
+                    statusDiv.classList.add('bg-green-50');
+                    statusMessage.classList.add('text-green-800');
+                    statusIcon.innerHTML = '✅';
+                    break;
+                case 'error':
+                    statusDiv.classList.add('bg-red-50');
+                    statusMessage.classList.add('text-red-800');
+                    statusIcon.innerHTML = '❌';
+                    break;
+                case 'loading':
+                    statusDiv.classList.add('bg-blue-50');
+                    statusMessage.classList.add('text-blue-800');
+                    statusIcon.innerHTML = '⏳';
+                    break;
+                default:
+                    statusDiv.classList.add('bg-yellow-50');
+                    statusMessage.classList.add('text-yellow-800');
+                    statusIcon.innerHTML = '⚠️';
+            }
+
+            statusMessage.textContent = message;
+            statusDetails.textContent = details;
+        }
+
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            initTabs();
+            
+            document.getElementById('generateBtn').addEventListener('click', generateApplication);
+            document.getElementById('refreshFiles').addEventListener('click', loadProjectFiles);
+            document.getElementById('saveFile').addEventListener('click', saveFile);
+            document.getElementById('buildProject').addEventListener('click', buildProject);
+            document.getElementById('runProject').addEventListener('click', runProject);
+            
+            document.getElementById('newProject').addEventListener('click', () => {
+                const newId = Math.floor(Math.random() * 1000) + 1;
+                document.getElementById('projectId').value = newId;
+                currentProject = newId;
+            });
+
+            // Load initial project files if project exists
+            loadProjectFiles();
+        });
+    </script>
+</body>
+</html>

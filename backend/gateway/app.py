@@ -9,7 +9,7 @@ import httpx
 import asyncio
 import requests
 import json
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Optional
 from datetime import datetime
 
 app = FastAPI(title="DevAgent API Gateway")
@@ -146,6 +146,10 @@ async def proxy(request: Request, path: str):
         return response
     elif path.startswith("terminal/"):
         response = await proxy_request(SERVICES["terminal"], request)
+        return response
+    elif path.startswith("coordinator/"):
+        # Route coordinator requests (AI generation)
+        response = await proxy_request(SERVICES["coordinator"], request)
         return response
 
     # Legacy routes - Coordinator (AI generation) routes
