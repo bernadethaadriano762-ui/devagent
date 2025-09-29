@@ -1,0 +1,212 @@
+# DevAgent Security Scanning Pipeline
+# Automated security scanning and compliance checks
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-scan-config
+  namespace: security
+data:
+  scan-config.yaml: |
+    # Security scanning configuration
+    scanners:
+      - name: trivy
+        image: aquasecurity/trivy:0.47.0
+        command: ["trivy", "image", "--format", "json", "--output", "/output/trivy-results.json"]
+        volumes:
+          - name: output
+            mountPath: /output
+
+      - name: grype
+        image: anchore/grype:v0.70.0
+        command: ["grype", "registry:ghcr.io/your-org/devagent", "--output", "json", "--file", "/output/grype-results.json"]
+        volumes:
+          - name: output
+            mountPath: /output
+
+      - name: syft
+        image: anchore/syft:v0.97.1
+        command: ["syft", "registry:ghcr.io/your-org/devagent", "--output", "json=/output/syft-results.json"]
+        volumes:
+          - name: output
+            mountPath: /output
+
+      - name: gitleaks
+        image: zricethezav/gitleaks:latest
+        command: ["gitleaks", "detect", "--verbose", "--redact", "--config", "/config/gitleaks.toml", "--report-format", "json", "--report-path", "/output/gitleaks-results.json"]
+        volumes:
+          - name: config
+            mountPath: /config
+          - name: source
+            mountPath: /source
+          - name: output
+            mountPath: /output
+
+      - name: semgrep
+        image: returntocorp/semgrep:latest
+        command: ["semgrep", "scan", "--config", "auto", "--json", "--output", "/output/semgrep-results.json", "/source"]
+        volumes:
+          - name: source
+            mountPath: /source
+          - name: output
+            mountPath: /output
+
+    policies:
+      critical:
+        - "CVSS Score >= 9.0"
+        - "High severity vulnerabilities > 0"
+        - "Secrets found > 0"
+        - "Critical security issues > 0"
+
+      high:
+        - "CVSS Score >= 7.0"
+        - "High severity vulnerabilities > 5"
+        - "Medium severity vulnerabilities > 10"
+
+      medium:
+        - "CVSS Score >= 4.0"
+        - "Medium severity vulnerabilities > 5"
+
+    compliance:
+      frameworks:
+        - name: SOC2
+          controls:
+            - CC6.1: "Regular security scans"
+            - CC6.6: "Vulnerability management"
+            - CC7.1: "Continuous monitoring"
+
+        - name: ISO27001
+          controls:
+            - A.12.6.1: "Vulnerability management"
+            - A.12.6.2: "Software installation"
+            - A.14.2.3: "Technical compliance"
+
+        - name: GDPR
+          controls:
+            - Article 32: "Security of processing"
+            - Article 25: "Data protection by design"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: security-scan-{{branch}}-{{commit}}
+  namespace: security
+spec:
+  ttlSecondsAfterFinished: 86400  # Clean up after 24 hours
+  template:
+    spec:
+      serviceAccountName: security-scanner
+      containers:
+      - name: security-scanner
+        image: devagent/security-scanner:latest
+        env:
+        - name: BRANCH
+          value: "{{branch}}"
+        - name: COMMIT_SHA
+          value: "{{commit}}"
+        - name: REPO_URL
+          value: "https://github.com/your-org/devagent"
+        - name: DOCKER_REGISTRY
+          value: "ghcr.io/your-org/devagent"
+        volumeMounts:
+        - name: scan-config
+          mountPath: /config
+        - name: scan-results
+          mountPath: /results
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+      volumes:
+      - name: scan-config
+        configMap:
+          name: security-scan-config
+      - name: scan-results
+        persistentVolumeClaim:
+          claimName: security-scan-results
+      restartPolicy: Never
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: security-scan-results
+  namespace: security
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: tenant-storage
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: security-scanner
+  namespace: security
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: security-scanner-role
+rules:
+- apiGroups: [""]
+  resources: ["pods", "pods/log", "configmaps", "secrets"]
+  verbs: ["get", "list", "watch", "create"]
+- apiGroups: ["batch"]
+  resources: ["jobs"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: security-scanner-binding
+subjects:
+- kind: ServiceAccount
+  name: security-scanner
+  namespace: security
+roleRef:
+  kind: ClusterRole
+  name: security-scanner-role
+  apiGroup: rbac.authorization.k8s.io
+---
+# Security Dashboard ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-dashboard-config
+  namespace: monitoring
+data:
+  security-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "DevAgent Security Dashboard",
+        "tags": ["security", "devagent"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "title": "Security Scan Results",
+            "type": "table",
+            "targets": [
+              {
+                "expr": "devagent_security_vulnerabilities_total",
+                "legendFormat": "{{severity}}"
+              }
+            ]
+          },
+          {
+            "title": "Failed Security Scans",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "devagent_security_scan_failures_total",
+                "legendFormat": "Failures"
+              }
+            ]
+          }
+        ]
+      }
+    }

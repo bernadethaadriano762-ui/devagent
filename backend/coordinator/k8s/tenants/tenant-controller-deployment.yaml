@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-controller
+  namespace: devagent-system
+  labels:
+    app: tenant-controller
+    component: controller
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tenant-controller
+  template:
+    metadata:
+      labels:
+        app: tenant-controller
+        component: controller
+    spec:
+      serviceAccountName: tenant-controller-sa
+      containers:
+      - name: tenant-controller
+        image: devagent/tenant-controller:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: metrics
+        env:
+        - name: KUBECONFIG
+          value: "/etc/kubernetes/config"
+        volumeMounts:
+        - name: templates
+          mountPath: /app/templates
+          readOnly: true
+        - name: kubeconfig
+          mountPath: /etc/kubernetes
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      volumes:
+      - name: templates
+        configMap:
+          name: tenant-templates
+      - name: kubeconfig
+        secret:
+          secretName: kubeconfig
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tenant-controller-sa
+  namespace: devagent-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-controller-role
+rules:
+- apiGroups: [""]
+  resources: ["namespaces", "resourcequotas", "limitranges", "configmaps", "secrets", "persistentvolumeclaims", "serviceaccounts"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["roles", "rolebindings"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["devagent.io"]
+  resources: ["tenants"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["devagent.io"]
+  resources: ["tenants/status"]
+  verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tenant-controller-binding
+subjects:
+- kind: ServiceAccount
+  name: tenant-controller-sa
+  namespace: devagent-system
+roleRef:
+  kind: ClusterRole
+  name: tenant-controller-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-templates
+  namespace: devagent-system
+data:
+  tenant-namespace-template.yaml: |
+    # Template content would be embedded here
+  tenant-storage.yaml: |
+    # Template content would be embedded here

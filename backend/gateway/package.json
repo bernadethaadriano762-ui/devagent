@@ -1,0 +1,22 @@
+{
+  "name": "devagent-gateway-service",
+  "version": "1.0.0",
+  "description": "API Gateway for DevAgent microservices",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon app.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "cors": "^2.8.5",
+    "http-proxy-middleware": "^2.0.6"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "keywords": ["gateway", "proxy", "microservices"],
+  "author": "",
+  "license": "MIT"
+}

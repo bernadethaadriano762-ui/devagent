@@ -1,0 +1,113 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: agent-execution-{{executionId}}
+  namespace: tenant-{{tenantId}}
+  labels:
+    app: devagent
+    component: agent-execution
+    tenant: "{{tenantId}}"
+    execution: "{{executionId}}"
+    agent-type: "{{agentType}}"
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: devagent
+        component: agent-execution
+        tenant: "{{tenantId}}"
+        execution: "{{executionId}}"
+    spec:
+      serviceAccountName: agent-executor
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 2000
+      containers:
+      - name: agent-executor
+        image: devagent/agent-executor:{{version}}
+        imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: "{{cpu}}"
+            memory: "{{memory}}"
+          limits:
+            cpu: "{{cpu}}"
+            memory: "{{memory}}"
+        env:
+        - name: TENANT_ID
+          value: "{{tenantId}}"
+        - name: EXECUTION_ID
+          value: "{{executionId}}"
+        - name: AGENT_TYPE
+          value: "{{agentType}}"
+        - name: PROJECT_ID
+          value: "{{projectId}}"
+        - name: AGENT_PROMPT
+          value: "{{prompt}}"
+        - name: TECHNOLOGIES
+          value: "{{technologies}}"
+        - name: COMPLEXITY
+          value: "{{complexity}}"
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: openrouter-api-key
+        - name: TAVILY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: tavily-api-key
+        - name: WORKSPACE_PATH
+          value: "/workspace"
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: workspace
+        persistentVolumeClaim:
+          claimName: tenant-workspace-{{tenantId}}
+      - name: tmp
+        emptyDir: {}
+      restartPolicy: Never
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-executor
+  namespace: tenant-{{tenantId}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-executor-role
+  namespace: tenant-{{tenantId}}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps", "secrets"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-executor-binding
+  namespace: tenant-{{tenantId}}
+subjects:
+- kind: ServiceAccount
+  name: agent-executor
+  namespace: tenant-{{tenantId}}
+roleRef:
+  kind: Role
+  name: agent-executor-role
+  apiGroup: rbac.authorization.k8s.io

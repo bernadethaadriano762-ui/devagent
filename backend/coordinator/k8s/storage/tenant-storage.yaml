@@ -1,0 +1,47 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: tenant-storage
+provisioner: kubernetes.io/aws-ebs  # or appropriate provisioner for your cloud
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tenant-workspace-{{tenantId}}
+  namespace: tenant-{{tenantId}}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: tenant-storage
+  resources:
+    requests:
+      storage: "{{storage}}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-config
+  namespace: tenant-{{tenantId}}
+data:
+  tenant-id: "{{tenantId}}"
+  plan: "{{plan}}"
+  features: "{{features}}"
+  api-base-url: "{{apiBaseUrl}}"
+  preview-base-url: "{{previewBaseUrl}}"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agent-secrets
+  namespace: tenant-{{tenantId}}
+type: Opaque
+data:
+  openrouter-api-key: "{{openrouterApiKey}}"  # base64 encoded
+  tavily-api-key: "{{tavilyApiKey}}"        # base64 encoded
+  database-url: "{{databaseUrl}}"           # base64 encoded

@@ -1,0 +1,308 @@
+# DevAgent Prometheus Alerting Rules
+# Comprehensive monitoring rules for all components
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: devagent-alerts
+  namespace: monitoring
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  # Infrastructure Alerts
+  - name: infrastructure.alerts
+    rules:
+    - alert: KubernetesNodeDown
+      expr: up{job="kube-state-metrics"} == 0
+      for: 5m
+      labels:
+        severity: critical
+        category: infrastructure
+      annotations:
+        summary: "Kubernetes node is down"
+        description: "Node {{ $labels.node }} has been down for more than 5 minutes."
+
+    - alert: KubernetesPodCrashLooping
+      expr: rate(kube_pod_container_status_restarts_total{namespace=~"devagent-.*"}[5m]) > 0.1
+      for: 10m
+      labels:
+        severity: warning
+        category: infrastructure
+      annotations:
+        summary: "Pod crash looping"
+        description: "Pod {{ $labels.pod }} is crash looping in namespace {{ $labels.namespace }}."
+
+    - alert: KubernetesMemoryPressure
+      expr: kube_node_status_condition{condition="MemoryPressure", status="true"} == 1
+      for: 2m
+      labels:
+        severity: warning
+        category: infrastructure
+      annotations:
+        summary: "Node memory pressure"
+        description: "Node {{ $labels.node }} is under memory pressure."
+
+    - alert: KubernetesDiskPressure
+      expr: kube_node_status_condition{condition="DiskPressure", status="true"} == 1
+      for: 2m
+      labels:
+        severity: warning
+        category: infrastructure
+      annotations:
+        summary: "Node disk pressure"
+        description: "Node {{ $labels.node }} is under disk pressure."
+
+  # Application Alerts
+  - name: application.alerts
+    rules:
+    - alert: DevAgentHighErrorRate
+      expr: rate(http_requests_total{status=~"5..", service=~"devagent-.*"}[5m]) / rate(http_requests_total{service=~"devagent-.*"}[5m]) > 0.1
+      for: 5m
+      labels:
+        severity: critical
+        category: application
+      annotations:
+        summary: "High error rate detected"
+        description: "Service {{ $labels.service }} has an error rate above 10% for the last 5 minutes."
+
+    - alert: DevAgentHighLatency
+      expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{service=~"devagent-.*"}[5m])) > 5
+      for: 10m
+      labels:
+        severity: warning
+        category: application
+      annotations:
+        summary: "High request latency"
+        description: "Service {{ $labels.service }} has 95th percentile latency above 5 seconds."
+
+    - alert: DevAgentPodNotReady
+      expr: kube_pod_status_ready{namespace=~"devagent-.*", condition="false"} == 1
+      for: 5m
+      labels:
+        severity: critical
+        category: application
+      annotations:
+        summary: "Pod not ready"
+        description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has been not ready for more than 5 minutes."
+
+    - alert: DevAgentDeploymentUnavailable
+      expr: kube_deployment_status_replicas_unavailable{namespace=~"devagent-.*"} > 0
+      for: 5m
+      labels:
+        severity: critical
+        category: application
+      annotations:
+        summary: "Deployment unavailable"
+        description: "Deployment {{ $labels.deployment }} in namespace {{ $labels.namespace }} has unavailable replicas."
+
+  # Queue System Alerts
+  - name: queue.alerts
+    rules:
+    - alert: RabbitMQHighConnectionCount
+      expr: rabbitmq_connectionsTotal > 1000
+      for: 5m
+      labels:
+        severity: warning
+        category: queue
+      annotations:
+        summary: "High RabbitMQ connection count"
+        description: "RabbitMQ has more than 1000 connections."
+
+    - alert: RabbitMQQueueLengthHigh
+      expr: rabbitmq_queue_messages > 10000
+      for: 10m
+      labels:
+        severity: warning
+        category: queue
+      annotations:
+        summary: "High queue length"
+        description: "Queue {{ $labels.queue }} has more than 10,000 messages."
+
+    - alert: CeleryWorkerDown
+      expr: celery_worker_up == 0
+      for: 5m
+      labels:
+        severity: critical
+        category: queue
+      annotations:
+        summary: "Celery worker down"
+        description: "Celery worker {{ $labels.worker }} is down."
+
+    - alert: RedisMemoryHigh
+      expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+      for: 5m
+      labels:
+        severity: warning
+        category: cache
+      annotations:
+        summary: "Redis high memory usage"
+        description: "Redis memory usage is above 90%."
+
+  # Business Logic Alerts
+  - name: business.alerts
+    rules:
+    - alert: DevAgentExecutionTimeout
+      expr: devagent_execution_duration_seconds{quantile="0.95"} > 3600
+      for: 10m
+      labels:
+        severity: warning
+        category: business
+      annotations:
+        summary: "Execution timeout"
+        description: "95th percentile execution time exceeds 1 hour."
+
+    - alert: DevAgentHighFailureRate
+      expr: rate(devagent_execution_failures_total[5m]) / rate(devagent_execution_total[5m]) > 0.2
+      for: 10m
+      labels:
+        severity: critical
+        category: business
+      annotations:
+        summary: "High execution failure rate"
+        description: "Execution failure rate exceeds 20%."
+
+    - alert: DevAgentTenantQuotaExceeded
+      expr: devagent_tenant_quota_usage > 0.9
+      for: 5m
+      labels:
+        severity: warning
+        category: business
+      annotations:
+        summary: "Tenant quota exceeded"
+        description: "Tenant {{ $labels.tenant }} has exceeded 90% of their quota."
+
+    - alert: DevAgentConcurrentExecutionsHigh
+      expr: devagent_concurrent_executions > 50
+      for: 5m
+      labels:
+        severity: warning
+        category: business
+      annotations:
+        summary: "High concurrent executions"
+        description: "System has more than 50 concurrent executions running."
+
+  # Security Alerts
+  - name: security.alerts
+    rules:
+    - alert: DevAgentFailedAuthentications
+      expr: rate(devagent_auth_failures_total[5m]) > 10
+      for: 5m
+      labels:
+        severity: warning
+        category: security
+      annotations:
+        summary: "High authentication failure rate"
+        description: "More than 10 authentication failures per minute detected."
+
+    - alert: DevAgentSuspiciousActivity
+      expr: rate(devagent_suspicious_requests_total[5m]) > 5
+      for: 5m
+      labels:
+        severity: warning
+        category: security
+      annotations:
+        summary: "Suspicious activity detected"
+        description: "Suspicious activity detected from IP or user."
+
+    - alert: DevAgentRateLimitExceeded
+      expr: rate(devagent_rate_limit_exceeded_total[5m]) > 20
+      for: 5m
+      labels:
+        severity: warning
+        category: security
+      annotations:
+        summary: "Rate limit frequently exceeded"
+        description: "Rate limits are being exceeded frequently, possible attack."
+
+  # Performance Alerts
+  - name: performance.alerts
+    rules:
+    - alert: DevAgentSlowQueries
+      expr: histogram_quantile(0.95, rate(devagent_db_query_duration_seconds_bucket[5m])) > 2
+      for: 10m
+      labels:
+        severity: warning
+        category: performance
+      annotations:
+        summary: "Slow database queries"
+        description: "95th percentile database query time exceeds 2 seconds."
+
+    - alert: DevAgentHighCPUUsage
+      expr: rate(container_cpu_usage_seconds_total{pod=~"devagent-.*"}[5m]) > 0.8
+      for: 10m
+      labels:
+        severity: warning
+        category: performance
+      annotations:
+        summary: "High CPU usage"
+        description: "Pod {{ $labels.pod }} has CPU usage above 80%."
+
+    - alert: DevAgentHighMemoryUsage
+      expr: container_memory_usage_bytes{pod=~"devagent-.*"} / container_spec_memory_limit_bytes > 0.9
+      for: 10m
+      labels:
+        severity: warning
+        category: performance
+      annotations:
+        summary: "High memory usage"
+        description: "Pod {{ $labels.pod }} has memory usage above 90% of limit."
+
+---
+# AlertManager Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: monitoring
+data:
+  alertmanager.yml: |
+    global:
+      smtp_smarthost: 'smtp.gmail.com:587'
+      smtp_from: 'alerts@devagent.io'
+      smtp_auth_username: 'alerts@devagent.io'
+      smtp_auth_password: 'your-smtp-password'
+
+    route:
+      group_by: ['alertname', 'cluster', 'service']
+      group_wait: 10s
+      group_interval: 10s
+      repeat_interval: 1h
+      receiver: 'devagent-alerts'
+      routes:
+      - match:
+          severity: critical
+        receiver: 'devagent-critical'
+      - match:
+          category: security
+        receiver: 'devagent-security'
+
+    receivers:
+    - name: 'devagent-alerts'
+      slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#alerts'
+        send_resolved: true
+        title: 'DevAgent Alert'
+        text: '{{ .CommonAnnotations.summary }}'
+      email_configs:
+      - to: 'team@devagent.io'
+        send_resolved: true
+
+    - name: 'devagent-critical'
+      slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#critical-alerts'
+        send_resolved: true
+      pagerduty_configs:
+      - service_key: 'your-pagerduty-key'
+
+    - name: 'devagent-security'
+      slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#security'
+        send_resolved: true
+      email_configs:
+      - to: 'security@devagent.io'
+        send_resolved: true

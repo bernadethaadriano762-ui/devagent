@@ -1,0 +1,232 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-worker
+  namespace: devagent-system
+  labels:
+    app: celery-worker
+    component: queue-worker
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: celery-worker
+  template:
+    metadata:
+      labels:
+        app: celery-worker
+        component: queue-worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8888"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: celery-worker-sa
+      containers:
+      - name: celery-worker
+        image: devagent/celery-worker:latest
+        command: ["celery", "-A", "devagent.queue.celery.celery_config", "worker",
+                 "--loglevel=info", "--concurrency=2", "--pool=prefork"]
+        env:
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: broker-url
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: result-backend
+        - name: REDIS_HOST
+          value: "redis-master"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: password
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: openrouter-api-key
+        - name: TAVILY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: tavily-api-key
+        volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2000m
+            memory: 4Gi
+        livenessProbe:
+          exec:
+            command: ["celery", "-A", "devagent.queue.celery.celery_config", "inspect", "active"]
+          initialDelaySeconds: 60
+          periodSeconds: 60
+          timeoutSeconds: 30
+        readinessProbe:
+          exec:
+            command: ["celery", "-A", "devagent.queue.celery.celery_config", "inspect", "stats"]
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+      - name: flower
+        image: mher/flower:2.0
+        ports:
+        - name: flower
+          containerPort: 5555
+        env:
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: broker-url
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      volumes:
+      - name: workspace
+        persistentVolumeClaim:
+          claimName: worker-workspace
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: celery-flower
+  namespace: devagent-system
+  labels:
+    app: celery-worker
+spec:
+  selector:
+    app: celery-worker
+  ports:
+  - name: flower
+    port: 5555
+    targetPort: 5555
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-beat
+  namespace: devagent-system
+  labels:
+    app: celery-beat
+    component: scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: celery-beat
+  template:
+    metadata:
+      labels:
+        app: celery-beat
+        component: scheduler
+    spec:
+      serviceAccountName: celery-worker-sa
+      containers:
+      - name: celery-beat
+        image: devagent/celery-worker:latest
+        command: ["celery", "-A", "devagent.queue.celery.celery_config", "beat",
+                 "--loglevel=info", "--scheduler=celery.beat.PersistentScheduler",
+                 "--schedule=/tmp/celerybeat-schedule"]
+        env:
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: broker-url
+        volumeMounts:
+        - name: beat-schedule
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      volumes:
+      - name: beat-schedule
+        persistentVolumeClaim:
+          claimName: celery-beat-schedule
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: worker-workspace
+  namespace: devagent-system
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: tenant-storage
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: celery-beat-schedule
+  namespace: devagent-system
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: tenant-storage
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: celery-worker-sa
+  namespace: devagent-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: celery-worker-role
+  namespace: devagent-system
+rules:
+- apiGroups: [""]
+  resources: ["configmaps", "secrets", "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: celery-worker-binding
+  namespace: devagent-system
+subjects:
+- kind: ServiceAccount
+  name: celery-worker-sa
+  namespace: devagent-system
+roleRef:
+  kind: Role
+  name: celery-worker-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: queue-secrets
+  namespace: devagent-system
+type: Opaque
+data:
+  broker-url: YW1xcDovL2RldmFnZW50OmRldmFnZW50MTIzQHJhYmJpdG1xOjU2NzIvZGV2YWdlbnQ=  # amqp://devagent:devagent123@rabbitmq:5672/devagent (base64)
+  result-backend: cmVkaXM6Ly86ZGV2YWdlbnQxMjNAcmVkaXMtbWFzdGVyOjYzNzkvMA==  # redis://:devagent123@redis-master:6379/0 (base64)

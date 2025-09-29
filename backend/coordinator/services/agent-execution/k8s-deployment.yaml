@@ -1,0 +1,212 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-execution-service
+  namespace: devagent-system
+  labels:
+    app: agent-execution-service
+    component: api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: agent-execution-service
+  template:
+    metadata:
+      labels:
+        app: agent-execution-service
+        component: api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: agent-execution-sa
+      containers:
+      - name: agent-execution
+        image: devagent/agent-execution-service:latest
+        imagePullPolicy: Always
+        ports:
+        - name: http
+          containerPort: 8001
+        env:
+        - name: KUBECONFIG
+          value: "/etc/kubernetes/config"
+        - name: REDIS_HOST
+          value: "redis-master"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: password
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: broker-url
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            secretKeyRef:
+              name: queue-secrets
+              key: result-backend
+        - name: OPENROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: openrouter-api-key
+        - name: TAVILY_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-secrets
+              key: tavily-api-key
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: jwt-secret
+              key: secret
+        - name: DEBUG
+          value: "false"
+        volumeMounts:
+        - name: templates
+          mountPath: /app/templates
+          readOnly: true
+        - name: kubeconfig
+          mountPath: /etc/kubernetes
+          readOnly: true
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8001
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8001
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+      volumes:
+      - name: templates
+        configMap:
+          name: execution-templates
+      - name: kubeconfig
+        secret:
+          secretName: kubeconfig
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-execution-service
+  namespace: devagent-system
+  labels:
+    app: agent-execution-service
+spec:
+  selector:
+    app: agent-execution-service
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8001
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-execution-sa
+  namespace: devagent-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-execution-role
+rules:
+- apiGroups: ["batch"]
+  resources: ["jobs", "jobs/status"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["pods", "pods/log", "pods/status", "configmaps", "secrets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "deployments/scale"]
+  verbs: ["get", "list", "watch", "update", "patch"]
+- apiGroups: ["devagent.io"]
+  resources: ["tenants", "agentexecutions"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-execution-binding
+subjects:
+- kind: ServiceAccount
+  name: agent-execution-sa
+  namespace: devagent-system
+roleRef:
+  kind: ClusterRole
+  name: agent-execution-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: execution-templates
+  namespace: devagent-system
+data:
+  agent-execution-job.yaml: |
+    # Template content would be embedded here - see tenants/agent-execution-job.yaml
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: agent-execution-service
+  namespace: devagent-system
+spec:
+  hosts:
+  - "agent-execution.devagent-system.svc.cluster.local"
+  http:
+  - route:
+    - destination:
+        host: agent-execution-service.devagent-system.svc.cluster.local
+    timeout: 300s
+    retries:
+      attempts: 3
+      perTryTimeout: 30s
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: agent-execution-service
+  namespace: devagent-system
+spec:
+  host: agent-execution-service.devagent-system.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    loadBalancer:
+      simple: ROUND_ROBIN
+    connectionPool:
+      http:
+        http1MaxPendingRequests: 100
+        maxRequestsPerConnection: 10
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-execution-pdb
+  namespace: devagent-system
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: agent-execution-service

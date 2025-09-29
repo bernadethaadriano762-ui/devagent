@@ -1,0 +1,349 @@
+# ArgoCD Applications for DevAgent GitOps
+# Application definitions for automated deployment management
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-infrastructure
+  namespace: argocd
+  labels:
+    environment: all
+    component: infrastructure
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    path: deployment/infrastructure/terraform
+    targetRevision: HEAD
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-system-services
+  namespace: argocd
+  labels:
+    environment: all
+    component: system
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    path: backend/coordinator/k8s
+    targetRevision: HEAD
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-coordinator
+  namespace: argocd
+  labels:
+    environment: all
+    component: coordinator
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: backend/coordinator
+    kustomize:
+      images:
+      - devagent/coordinator=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-agent-execution
+  namespace: argocd
+  labels:
+    environment: all
+    component: agent-execution
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: backend/coordinator/services/agent-execution
+    kustomize:
+      images:
+      - devagent/agent-execution=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-frontend-gateway
+  namespace: argocd
+  labels:
+    environment: all
+    component: frontend-gateway
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: backend/gateway/frontend-integration
+    kustomize:
+      images:
+      - devagent/frontend-gateway=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-queue-system
+  namespace: argocd
+  labels:
+    environment: all
+    component: queue
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: backend/coordinator/queue
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-monitoring
+  namespace: argocd
+  labels:
+    environment: all
+    component: monitoring
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: backend/coordinator/k8s/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+# Environment-specific applications
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-frontend-dev
+  namespace: argocd
+  labels:
+    environment: dev
+    component: frontend
+spec:
+  project: dev
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: frontend
+    kustomize:
+      images:
+      - devagent/frontend=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-frontend
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-frontend-staging
+  namespace: argocd
+  labels:
+    environment: staging
+    component: frontend
+spec:
+  project: staging
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: frontend
+    kustomize:
+      images:
+      - devagent/frontend=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-frontend
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devagent-frontend-prod
+  namespace: argocd
+  labels:
+    environment: prod
+    component: frontend
+spec:
+  project: prod
+  source:
+    repoURL: https://github.com/your-org/devagent
+    targetRevision: HEAD
+    path: frontend
+    kustomize:
+      images:
+      - devagent/frontend=${IMAGE_TAG}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devagent-frontend
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  ignoreDifferences:
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/template/spec/containers/0/image
+---
+# ArgoCD Projects for environment isolation
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dev
+  namespace: argocd
+spec:
+  description: DevAgent development environment
+  sourceRepos:
+  - '*'
+  destinations:
+  - namespace: '*'
+    server: '*'
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  roles:
+  - name: developer
+    description: Developer access to dev environment
+    policies:
+    - p, proj:dev:developer, applications, get, dev/*, allow
+    - p, proj:dev:developer, applications, sync, dev/*, allow
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: staging
+  namespace: argocd
+spec:
+  description: DevAgent staging environment
+  sourceRepos:
+  - '*'
+  destinations:
+  - namespace: '*'
+    server: '*'
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  roles:
+  - name: developer
+    description: Developer access to staging environment
+    policies:
+    - p, proj:staging:developer, applications, get, staging/*, allow
+    - p, proj:staging:developer, applications, sync, staging/*, allow
+  - name: qa
+    description: QA access to staging environment
+    policies:
+    - p, proj:staging:qa, applications, get, staging/*, allow
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: prod
+  namespace: argocd
+spec:
+  description: DevAgent production environment
+  sourceRepos:
+  - '*'
+  destinations:
+  - namespace: '*'
+    server: '*'
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  roles:
+  - name: admin
+    description: Admin access to production environment
+    policies:
+    - p, proj:prod:admin, applications, *, prod/*, allow
+  - name: developer
+    description: Read-only access to production environment
+    policies:
+    - p, proj:prod:developer, applications, get, prod/*, allow

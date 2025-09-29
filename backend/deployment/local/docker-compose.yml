@@ -1,0 +1,244 @@
+services:
+  # Database
+  database:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: devagent
+      POSTGRES_USER: devagent
+      POSTGRES_PASSWORD: devagent123
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devagent -d devagent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis (for Celery results and caching)
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass devagent123
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # RabbitMQ (for Celery broker)
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: devagent
+      RABBITMQ_DEFAULT_PASS: devagent123
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+
+  # Backend Services
+  auth:
+    build: ../../auth
+    ports:
+      - "8005:8000"
+    environment:
+      DATABASE_URL: postgresql://devagent:devagent123@database:5432/devagent
+      SECRET_KEY: +dVbmO4XKOaNOKbXUWXDbcENSNkDzVSS5RK0KEYC5f0=
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 30s
+
+  database-service:  # Custom DB wrapper if needed
+    build: ../../database
+    ports:
+      - "8007:8000"
+    environment:
+      DATABASE_URL: postgresql://devagent:devagent123@database:5432/devagent
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 30s
+
+  files:
+    build: ../../files
+    ports:
+      - "8006:8000"
+    environment:
+      DATABASE_URL: postgresql://devagent:devagent123@database:5432/devagent
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - files_data:/app/files
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # terminal:
+    # build: ../../terminal
+    # ports:
+      # - "8007:8007"
+    # environment:
+      # DOCKER_HOST: unix:///var/run/docker.sock  # For container exec
+    # volumes:
+      # - /var/run/docker.sock:/var/run/docker.sock
+      # - workspaces:/tmp/devagent/workspaces
+    # privileged: true  # For Docker-in-Docker
+    # healthcheck:
+      # test: ["CMD", "curl", "-f", "http://localhost:8007/health"]
+      # interval: 60s
+      # timeout: 30s
+      # retries: 5
+      # start_period: 30s
+
+  # tester:
+    # build: ../../tester
+    # ports:
+      # - "8006:8000"  # Assuming port
+    # environment:
+      # FILES_SERVICE_URL: http://files:8000
+      # # TERMINAL_SERVICE_URL: http://terminal:8007
+    # depends_on:
+      # files:
+        # condition: service_healthy
+      # # terminal:
+        # # condition: service_healthy
+    # healthcheck:
+      # test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      # interval: 60s
+      # timeout: 30s
+      # retries: 5
+      # start_period: 30s
+
+  coordinator:
+    build: ../../coordinator
+    ports:
+      - "8001:8000"
+    environment:
+      DATABASE_URL: postgresql://devagent:devagent123@database:5432/devagent
+      REDIS_URL: redis://:devagent123@redis:6379/0
+      RABBITMQ_URL: amqp://devagent:devagent123@rabbitmq:5672/devagent
+      OPENAI_API_KEY: your-openai-key  # Set in .env
+      TAVILY_API_KEY: your-tavily-key
+      FILES_SERVICE_URL: http://files:8000
+      # TERMINAL_SERVICE_URL: http://terminal:8007
+      PROJECTS_SERVICE_URL: http://database-service:8000  # Reuse for projects
+      AUTH_SERVICE_URL: http://auth:8000
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      files:
+        condition: service_healthy
+      # terminal:
+        # condition: service_healthy
+      # tester:
+        # condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 30s
+
+  gateway:
+    build: ../../gateway
+    ports:
+      - "8080:8080"
+    environment:
+      COORDINATOR_URL: http://coordinator:8000
+      AUTH_URL: http://auth:8004
+      FILES_URL: http://files:8000
+      # TERMINAL_URL: http://terminal:8007
+      DATABASE_URL: http://database-service:8002
+      SECRET_KEY: +dVbmO4XKOaNOKbXUWXDbcENSNkDzVSS5RK0KEYC5f0=
+    depends_on:
+      coordinator:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+      files:
+        condition: service_healthy
+      # terminal:
+        # condition: service_healthy
+      database-service:
+        condition: service_healthy
+      # tester:
+        # condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 30s
+
+  # Frontend (Host + Proxy for Remotes) - commented out for backend focus
+  # frontend:
+  #   build: ../../../frontend
+  #   ports:
+  #     - "5173:5173"
+  #   environment:
+  #     VITE_API_URL: http://localhost:8080
+  #     VITE_WS_URL: ws://localhost:8080
+  #   volumes:
+  #     - ../../frontend:/app
+  #     - /app/node_modules
+  #   command: npm run dev
+  #   depends_on:
+  #     gateway:
+  #       condition: service_healthy
+  #   # Remotes would need separate services or federation config
+
+  # Celery Worker (for async agent tasks)
+  celery-worker:
+    build: ../../coordinator
+    command: celery -A tasks.agent_tasks worker --loglevel=info
+    environment:
+      DATABASE_URL: postgresql://devagent:devagent123@database:5432/devagent
+      REDIS_URL: redis://:devagent123@redis:6379/0
+      RABBITMQ_URL: amqp://devagent:devagent123@rabbitmq:5672/devagent
+      OPENAI_API_KEY: your-openai-key
+      TAVILY_API_KEY: your-tavily-key
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      coordinator:
+        condition: service_healthy
+    volumes:
+      - celery_logs:/var/log/celery
+
+volumes:
+  postgres_data:
+  redis_data:
+  files_data:
+  workspaces:
+  celery_logs:

@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devagent-system
+  labels:
+    app: devagent
+    component: system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devagent-tenants
+  labels:
+    app: devagent
+    component: tenants
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devagent-monitoring
+  labels:
+    app: devagent
+    component: monitoring
