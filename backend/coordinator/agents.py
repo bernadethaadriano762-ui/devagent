@@ -31,16 +31,17 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Environment variables
-OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY')
+OPENROUTER_API_KEY = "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"
 TAVILY_API_KEY = os.getenv('TAVILY_API_KEY')
 
-# LLM Configuration
-llm_config = {
-    "model": "openrouter/sonoma-sky-alpha",
-    "api_key": OPENROUTER_API_KEY,
-    "temperature": 0.7,
-    "max_tokens": 4096
-}
+# LLM Configuration for Grok-4-Fast via OpenRouter
+openrouter_llm = ChatOpenAI(
+    model="x-ai/grok-4-fast:free",
+    openai_api_key=OPENROUTER_API_KEY,
+    openai_api_base="https://openrouter.ai/api/v1",
+    temperature=0.7,
+    max_tokens=4096
+)
 
 class FileWriteArgs(BaseModel):
     path: str
@@ -172,7 +173,7 @@ class MultiAgentSystem:
             backstory="""You are an experienced product manager who excels at understanding user needs and translating them into actionable development plans. You have a keen eye for detail and can identify gaps in requirements.""",
             tools=[research_tool],
             verbose=True,
-            llm_config=llm_config
+            llm=openrouter_llm
         )
 
         # Software Architect Agent
@@ -189,7 +190,7 @@ class MultiAgentSystem:
             backstory="""You are a senior software architect with expertise in modern web applications and distributed systems. You prioritize clean architecture and best practices.""",
             tools=[research_tool],
             verbose=True,
-            llm_config=llm_config
+            llm=openrouter_llm
         )
 
         # Full-Stack Developer Agent
@@ -206,7 +207,7 @@ class MultiAgentSystem:
             backstory="""You are an expert full-stack developer with extensive experience in modern web technologies. You write maintainable code and prioritize user experience.""",
             tools=[file_write_tool, terminal_run_tool],
             verbose=True,
-            llm_config=llm_config
+            llm=openrouter_llm
         )
 
         # QA Engineer Agent
@@ -223,7 +224,7 @@ class MultiAgentSystem:
             backstory="""You are a meticulous QA engineer who believes in quality over quantity. You catch bugs before they reach production and ensure excellent user experience.""",
             tools=[terminal_run_tool, browser_test_tool],
             verbose=True,
-            llm_config=llm_config
+            llm=openrouter_llm
         )
 
         # DevOps Engineer Agent
@@ -240,7 +241,7 @@ class MultiAgentSystem:
             backstory="""You are a DevOps engineer specializing in cloud-native applications and automated deployments. You ensure systems are reliable, scalable, and secure.""",
             tools=[file_write_tool, terminal_run_tool],
             verbose=True,
-            llm_config=llm_config
+            llm=openrouter_llm
         )
 
         return {
@@ -537,28 +538,119 @@ class MultiAgentSystem:
         }
 
     def _generate_code(self, plan: Dict[str, Any]) -> Dict[str, str]:
-        """Generate application code"""
+        """Generate application code using AI"""
+        generated_files = {}
+        
+        try:
+            # Get requirements from plan
+            requirements = plan.get("requirements", {})
+            original_prompt = requirements.get("original_prompt", "Create a simple web application")
+            
+            # Use LLM to generate comprehensive application code
+            code_generation_prompt = f"""
+            Create a complete full-stack web application based on this request: {original_prompt}
+            
+            Requirements:
+            - Frontend: React with TypeScript, modern UI components
+            - Backend: FastAPI with Python
+            - Database: SQLite for simplicity
+            - Styling: Tailwind CSS
+            - Features: Based on the user request
+            
+            Generate the following files with complete, working code:
+            1. package.json - React app dependencies
+            2. src/App.tsx - Main React application
+            3. src/index.tsx - React entry point
+            4. src/index.css - Tailwind CSS styles
+            5. backend/main.py - FastAPI backend
+            6. backend/requirements.txt - Python dependencies
+            7. Dockerfile - Multi-stage Docker build
+            8. docker-compose.yml - Complete deployment setup
+            9. README.md - Setup and usage instructions
+            
+            Make the application functional, modern, and production-ready.
+            Include proper error handling, validation, and responsive design.
+            """
+            
+            # Generate code using the LLM
+            response = openrouter_llm.invoke([HumanMessage(content=code_generation_prompt)])
+            generated_content = response.content
+            
+            # Parse the generated content and extract files
+            generated_files = self._parse_generated_files(generated_content, original_prompt)
+            
+        except Exception as e:
+            logger.error(f"AI code generation failed: {e}")
+            # Fallback to template-based generation
+            generated_files = self._generate_template_code(plan)
+        
+        return generated_files
+
+    def _parse_generated_files(self, generated_content: str, original_prompt: str) -> Dict[str, str]:
+        """Parse generated content and extract individual files"""
+        files = {}
+        
+        # Try to extract files from the generated content
+        # Look for file markers like ```filename or ### filename
+        import re
+        
+        # Pattern to match file blocks
+        file_pattern = r'(?:```|###)\s*([^\n]+)\n(.*?)(?=(?:```|###)|$)'
+        matches = re.findall(file_pattern, generated_content, re.DOTALL)
+        
+        for filename, content in matches:
+            filename = filename.strip()
+            content = content.strip()
+            
+            # Clean up filename
+            if filename.startswith('```'):
+                filename = filename[3:].strip()
+            if filename.startswith('###'):
+                filename = filename[3:].strip()
+                
+            files[filename] = content
+        
+        # If no files were parsed, use template generation
+        if not files:
+            files = self._generate_template_code({"requirements": {"original_prompt": original_prompt}})
+        
+        return files
+
+    def _generate_template_code(self, plan: Dict[str, Any]) -> Dict[str, str]:
+        """Generate template-based code as fallback"""
         generated_files = {}
 
         # Generate package.json
         generated_files["package.json"] = self._generate_package_json(plan)
 
         # Generate main application file
-        generated_files["src/App.js"] = self._generate_main_app(plan)
+        generated_files["src/App.tsx"] = self._generate_main_app(plan)
+        
+        # Generate React entry point
+        generated_files["src/index.tsx"] = self._generate_react_index()
+        
+        # Generate CSS
+        generated_files["src/index.css"] = self._generate_css()
 
         # Generate backend API
         generated_files["backend/main.py"] = self._generate_backend_api(plan)
+        
+        # Generate backend requirements
+        generated_files["backend/requirements.txt"] = self._generate_backend_requirements()
 
         # Generate Dockerfile
         generated_files["Dockerfile"] = self._generate_dockerfile(plan)
 
         # Generate docker-compose.yml
         generated_files["docker-compose.yml"] = self._generate_docker_compose(plan)
+        
+        # Generate README
+        generated_files["README.md"] = self._generate_readme(plan)
 
         return generated_files
 
     def _generate_package_json(self, plan: Dict[str, Any]) -> str:
-        """Generate package.json for React app"""
+        """Generate package.json for React TypeScript app"""
         return json.dumps({
             "name": "generated-app",
             "version": "1.0.0",
@@ -566,7 +658,14 @@ class MultiAgentSystem:
             "dependencies": {
                 "react": "^18.2.0",
                 "react-dom": "^18.2.0",
-                "react-scripts": "5.0.1"
+                "react-scripts": "5.0.1",
+                "@types/react": "^18.2.0",
+                "@types/react-dom": "^18.2.0",
+                "typescript": "^4.9.5",
+                "tailwindcss": "^3.3.0",
+                "autoprefixer": "^10.4.14",
+                "postcss": "^8.4.24",
+                "axios": "^1.4.0"
             },
             "scripts": {
                 "start": "react-scripts start",
@@ -588,57 +687,410 @@ class MultiAgentSystem:
         }, indent=2)
 
     def _generate_main_app(self, plan: Dict[str, Any]) -> str:
-        """Generate main React application"""
-        return '''import React from 'react';
-import './App.css';
+        """Generate main React TypeScript application"""
+        return '''import React, { useState, useEffect } from 'react';
+import './index.css';
 
-function App() {
-  return (
-    <div className="App">
-      <header className="App-header">
-        <h1>Generated Application</h1>
-        <p>Welcome to your AI-generated application!</p>
-        <button onClick={() => alert('Hello from generated app!')}>
-          Test Button
-        </button>
-      </header>
-    </div>
-  );
+interface AppState {
+  message: string;
+  loading: boolean;
 }
 
+const App: React.FC = () => {
+  const [state, setState] = useState<AppState>({
+    message: 'Welcome to your AI-generated application!',
+    loading: false
+  });
+
+  const handleApiTest = async () => {
+    setState(prev => ({ ...prev, loading: true }));
+    try {
+      const response = await fetch('/api/health');
+      const data = await response.json();
+      setState(prev => ({ 
+        ...prev, 
+        message: `API Response: ${data.message}`,
+        loading: false 
+      }));
+    } catch (error) {
+      setState(prev => ({ 
+        ...prev, 
+        message: 'API connection failed - running in frontend-only mode',
+        loading: false 
+      }));
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+      <div className="container mx-auto px-4 py-8">
+        <div className="max-w-4xl mx-auto">
+          <header className="text-center mb-12">
+            <h1 className="text-4xl font-bold text-gray-900 mb-4">
+              🚀 AI-Generated Application
+            </h1>
+            <p className="text-xl text-gray-600 mb-8">
+              {state.message}
+            </p>
+            <button
+              onClick={handleApiTest}
+              disabled={state.loading}
+              className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold py-3 px-6 rounded-lg transition-colors duration-200"
+            >
+              {state.loading ? 'Testing...' : 'Test API Connection'}
+            </button>
+          </header>
+          
+          <div className="grid md:grid-cols-2 gap-8">
+            <div className="bg-white rounded-lg shadow-md p-6">
+              <h2 className="text-2xl font-semibold text-gray-800 mb-4">
+                ⚡ Features
+              </h2>
+              <ul className="space-y-2 text-gray-600">
+                <li>• Modern React with TypeScript</li>
+                <li>• Tailwind CSS styling</li>
+                <li>• FastAPI backend integration</li>
+                <li>• Responsive design</li>
+                <li>• Production-ready setup</li>
+              </ul>
+            </div>
+            
+            <div className="bg-white rounded-lg shadow-md p-6">
+              <h2 className="text-2xl font-semibold text-gray-800 mb-4">
+                🛠️ Tech Stack
+              </h2>
+              <ul className="space-y-2 text-gray-600">
+                <li>• Frontend: React + TypeScript</li>
+                <li>• Styling: Tailwind CSS</li>
+                <li>• Backend: FastAPI + Python</li>
+                <li>• Database: SQLite</li>
+                <li>• Deployment: Docker</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export default App;'''
+
+    def _generate_react_index(self) -> str:
+        """Generate React index.tsx entry point"""
+        return '''import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './index.css';
+import App from './App';
+
+const root = ReactDOM.createRoot(
+  document.getElementById('root') as HTMLElement
+);
+
+root.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);'''
+
+    def _generate_css(self) -> str:
+        """Generate Tailwind CSS styles"""
+        return '''@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply px-4 py-2 rounded-md font-medium transition-colors duration-200;
+  }
+  
+  .btn-primary {
+    @apply bg-blue-600 text-white hover:bg-blue-700;
+  }
+  
+  .card {
+    @apply bg-white rounded-lg shadow-md p-6;
+  }
+}'''
+
+    def _generate_backend_requirements(self) -> str:
+        """Generate Python requirements.txt"""
+        return '''fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic==2.5.0
+sqlalchemy==2.0.23
+sqlite3
+python-multipart==0.0.6
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-dotenv==1.0.0'''
+
+    def _generate_readme(self, plan: Dict[str, Any]) -> str:
+        """Generate README.md"""
+        return '''# AI-Generated Application
+
+This application was generated using DevAgent, an AI-powered full-stack development platform.
+
+## Features
+
+- Modern React frontend with TypeScript
+- FastAPI backend with Python
+- Tailwind CSS for styling
+- SQLite database
+- Docker containerization
+- Production-ready setup
+
+## Quick Start
+
+### Using Docker (Recommended)
+
+```bash
+# Build and run the application
+docker-compose up --build
+
+# Access the application
+# Frontend: http://localhost:3000
+# Backend API: http://localhost:8000
+```
+
+### Manual Setup
+
+#### Frontend
+```bash
+# Install dependencies
+npm install
+
+# Start development server
+npm start
+```
+
+#### Backend
+```bash
+# Install Python dependencies
+pip install -r backend/requirements.txt
+
+# Start the API server
+cd backend && python main.py
+```
+
+## API Endpoints
+
+- `GET /` - Welcome message
+- `GET /health` - Health check
+- `GET /docs` - Interactive API documentation
+
+## Development
+
+The application is structured as follows:
+
+```
+├── src/                 # React frontend
+│   ├── App.tsx         # Main application component
+│   ├── index.tsx       # React entry point
+│   └── index.css       # Tailwind CSS styles
+├── backend/            # FastAPI backend
+│   ├── main.py         # API server
+│   └── requirements.txt # Python dependencies
+├── package.json        # Node.js dependencies
+├── Dockerfile          # Container configuration
+└── docker-compose.yml  # Multi-service setup
+```
+
+## Customization
+
+This is a starting template. You can extend it by:
+
+1. Adding new React components
+2. Creating additional API endpoints
+3. Implementing database models
+4. Adding authentication
+5. Integrating external services
+
+## Support
+
+Generated by DevAgent - AI-Powered Full-Stack Development Platform
+'''
 
     def _generate_backend_api(self, plan: Dict[str, Any]) -> str:
         """Generate FastAPI backend"""
         return '''from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
+from typing import List, Optional
+import sqlite3
+import os
+from datetime import datetime
 
-app = FastAPI(title="Generated API", description="AI-generated backend API")
+app = FastAPI(
+    title="Generated API", 
+    description="AI-generated backend API",
+    version="1.0.0"
+)
 
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://localhost:3001"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Database setup
+DATABASE_URL = "sqlite:///./app.db"
+
+def init_db():
+    """Initialize SQLite database"""
+    conn = sqlite3.connect("app.db")
+    cursor = conn.cursor()
+    
+    # Create a sample table
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    
+    # Insert sample data
+    cursor.execute("SELECT COUNT(*) FROM items")
+    if cursor.fetchone()[0] == 0:
+        sample_items = [
+            ("Sample Item 1", "This is a sample item generated by AI"),
+            ("Sample Item 2", "Another sample item to demonstrate functionality"),
+            ("Sample Item 3", "Third sample item with different content")
+        ]
+        cursor.executemany(
+            "INSERT INTO items (name, description) VALUES (?, ?)",
+            sample_items
+        )
+    
+    conn.commit()
+    conn.close()
+
+# Initialize database on startup
+init_db()
+
+# Pydantic models
 class HealthResponse(BaseModel):
     status: str
     message: str
     version: str
+    timestamp: str
 
-@app.get("/health", response_model=HealthResponse)
+class Item(BaseModel):
+    id: Optional[int] = None
+    name: str
+    description: Optional[str] = None
+    created_at: Optional[str] = None
+
+class ItemCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+# API endpoints
+@app.get("/", tags=["Root"])
+async def root():
+    return {
+        "message": "Welcome to the AI-generated API!",
+        "version": "1.0.0",
+        "endpoints": {
+            "health": "/health",
+            "docs": "/docs",
+            "items": "/items"
+        }
+    }
+
+@app.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health_check():
     return HealthResponse(
         status="healthy",
         message="API is running successfully",
-        version="1.0.0"
+        version="1.0.0",
+        timestamp=datetime.now().isoformat()
     )
 
-@app.get("/")
-async def root():
-    return {"message": "Welcome to the generated API!"}
+@app.get("/items", response_model=List[Item], tags=["Items"])
+async def get_items():
+    """Get all items from database"""
+    conn = sqlite3.connect("app.db")
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, name, description, created_at FROM items")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    items = []
+    for row in rows:
+        items.append(Item(
+            id=row[0],
+            name=row[1],
+            description=row[2],
+            created_at=row[3]
+        ))
+    
+    return items
+
+@app.post("/items", response_model=Item, tags=["Items"])
+async def create_item(item: ItemCreate):
+    """Create a new item"""
+    conn = sqlite3.connect("app.db")
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO items (name, description) VALUES (?, ?)",
+        (item.name, item.description)
+    )
+    item_id = cursor.lastrowid
+    conn.commit()
+    
+    # Get the created item
+    cursor.execute("SELECT id, name, description, created_at FROM items WHERE id = ?", (item_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    return Item(
+        id=row[0],
+        name=row[1],
+        description=row[2],
+        created_at=row[3]
+    )
+
+@app.get("/items/{item_id}", response_model=Item, tags=["Items"])
+async def get_item(item_id: int):
+    """Get a specific item by ID"""
+    conn = sqlite3.connect("app.db")
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, name, description, created_at FROM items WHERE id = ?", (item_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    if not row:
+        raise HTTPException(status_code=404, detail="Item not found")
+    
+    return Item(
+        id=row[0],
+        name=row[1],
+        description=row[2],
+        created_at=row[3]
+    )
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)'''
+    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)'''
 
     def _generate_dockerfile(self, plan: Dict[str, Any]) -> str:
-        """Generate Dockerfile"""
-        return '''FROM node:18-alpine
+        """Generate multi-stage Dockerfile"""
+        return '''# Multi-stage Dockerfile for React + FastAPI application
+
+# Frontend build stage
+FROM node:18-alpine AS frontend-build
 
 WORKDIR /app
 
@@ -646,43 +1098,97 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies
-RUN npm ci --only=production
+RUN npm ci
 
 # Copy source code
-COPY . .
+COPY src/ ./src/
+COPY public/ ./public/
+COPY tsconfig.json ./
 
 # Build application
 RUN npm run build
 
+# Backend stage
+FROM python:3.11-slim AS backend
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy backend requirements
+COPY backend/requirements.txt ./
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy backend code
+COPY backend/ ./
+
+# Copy built frontend
+COPY --from=frontend-build /app/build ./static
+
 # Expose port
-EXPOSE 3000
+EXPOSE 8000
 
 # Start application
-CMD ["npm", "start"]'''
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]'''
 
     def _generate_docker_compose(self, plan: Dict[str, Any]) -> str:
         """Generate docker-compose.yml"""
-        api_url = os.getenv('API_BASE_URL', 'http://localhost:8000')
-        return f'''version: '3.8'
+        return '''version: '3.8'
 
 services:
-  frontend:
+  app:
     build: .
     ports:
-      - "3000:3000"
-    environment:
-      - REACT_APP_API_URL={api_url}
-    depends_on:
-      - backend
-
-  backend:
-    build: ./backend
-    ports:
-      - "8000:8000"
+      - "3001:8000"
     environment:
       - DATABASE_URL=sqlite:///./app.db
+      - PYTHONPATH=/app
     volumes:
-      - ./backend:/app'''
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Development services (optional)
+  frontend-dev:
+    build:
+      context: .
+      target: frontend-build
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src:/app/src
+      - ./public:/app/public
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    command: npm start
+    profiles: ["dev"]
+
+  backend-dev:
+    build:
+      context: .
+      target: backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:///./data/app.db
+      - PYTHONPATH=/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    profiles: ["dev"]
+
+volumes:
+  data:'''
 
     def _test_code(self, code: Dict[str, str]) -> Dict[str, Any]:
         """Test generated code"""
